@@ -410,3 +410,249 @@ function isPathTile(c, r) {
   }
   return false;
 }
+// === GAME RESET & WAVE ===
+function resetGame() {
+  maxHp = 20 + (tech.hp || 0) * 5 + (commanderClass === 'def' ? 10 : 0);
+  hp = maxHp;
+  gold = 200 + (tech.gold || 0) * 25 + (commanderClass === 'econ' ? 100 : 0);
+  wave = 0;
+  gameOver = false;
+  waveRunning = false;
+  paused = false;
+  autoCd = 0;
+  towers = [];
+  enemies = [];
+  bullets = [];
+  effects = [];
+  spawnQueue = [];
+  selectedTower = null;
+  previewTile = null;
+  recordBannerShown = false;
+  lastPerkWave = 0;
+  runPerks = { dmg: 1, range: 1, rate: 1, gold: 1, bossDmg: 1, splash: 1 };
+  overdriveTimer = 0;
+  overdriveCd = 0;
+  freezeAllCd = 0;
+
+  genFeatures();
+  closeOverlays();
+  document.getElementById('upgrade-bar').style.display = 'none';
+  document.getElementById('gameover-overlay').style.display = 'none';
+  document.getElementById('btn-wave').disabled = false;
+  document.getElementById('btn-pause').textContent = '⏸️';
+  updatePreview();
+  updateUI();
+  updateShopUI();
+  updateLabUI();
+}
+
+function updatePreview() {
+  const nw = wave + 1;
+  let txt = `🔮 W${nw}: `;
+  if (nw % 5 === 0) txt += '👑 BOSS-WELLE!';
+  else if (nw >= 11) txt += '🧬 Splitter + 👻 Phantom + 💠 Schild';
+  else if (nw >= 8) txt += '💠 Schild + 🩷 Heiler + 🔵 Tank';
+  else if (nw >= 4) txt += '🩷 Heiler + 🔵 Tank + 🟣 Schnell';
+  else if (nw >= 3) txt += '🔵 Gepanzerte Tanks';
+  else if (nw >= 2) txt += '🟣 Schnelle Sprinter';
+  else txt += '🔴 Späher-Trupp';
+  document.getElementById('wave-preview').textContent = txt;
+}
+
+function startWave() {
+  if (spawnQueue.length || enemies.length || gameOver || editMode) return;
+
+  const isEarlyCall = waveRunning && spawnQueue.length === 0 && enemies.length > 0 && enemies.length <= 2;
+  if (isEarlyCall) {
+    gold += 30;
+    playSfx('coin');
+    effects.push({ x: 240, y: 210, txt: '⚡ FRÜHE WELLE! +30💰', color: '#fde047', life: 60, vy: -0.5 });
+    waveRunning = false;
+  }
+
+  if (paused) togglePause();
+  wave++;
+  waveRunning = true;
+  updatePreview();
+
+  if (wave > bestScores[currentMap]) {
+    bestScores[currentMap] = wave;
+    localStorage.setItem('tdBestMaps', JSON.stringify(bestScores));
+  }
+
+  document.getElementById('btn-wave').disabled = true;
+  const count = Math.min(45, 4 + wave * 2);
+  const scale = (34 + wave * 18) * Math.pow(1.08, Math.max(0, wave - 7)) * diffMult;
+
+  for (let i = 0; i < count; i++) {
+    const isBoss = wave % 5 === 0 && i === count - 1;
+    const isShield = !isBoss && wave >= 8 && i % 5 === 4;
+    const isHealer = !isBoss && !isShield && wave >= 4 && i % 6 === 5;
+    const isTank = !isBoss && !isShield && !isHealer && wave >= 3 && i % 5 === 3;
+    const isFast = !isBoss && !isShield && !isHealer && !isTank && wave >= 2 && i % 4 === 0;
+    const mult = isBoss ? 5.5 : isTank ? 2.6 : isShield ? 1.8 : isFast ? 0.75 : 1;
+    const baseHp = scale * mult;
+
+    spawnQueue.push({
+      x: waypoints[0].c * TILE + TILE / 2,
+      y: waypoints[0].r * TILE + TILE / 2,
+      wp: 1,
+      hp: baseHp,
+      maxHp: baseHp,
+      speed: isBoss ? 0.8 : isTank ? 0.9 : isFast ? 2.2 : 1.3 + Math.min(wave * 0.04, 1.1),
+      reward: isBoss ? 50 : Math.min(14, 7 + Math.floor(wave / 3)),
+      slowTimer: 0,
+      frozenTimer: 0,
+      isBoss,
+      armor: isTank ? 0.45 : 1,
+      shield: isShield,
+      healer: isHealer,
+      healCd: 85,
+      color: isBoss ? '#facc15' : isShield ? '#22d3ee' : isHealer ? '#ec4899' : isTank ? '#3b82f6' : isFast ? '#a855f7' : '#ef4444',
+      radius: isBoss ? 15 : isTank ? 13 : isFast ? 10 : 11
+    });
+  }
+
+  if (wave >= 7) {
+    const phantoms = Math.floor((wave - 5) / 2);
+    for (let i = 0; i < phantoms; i++) {
+      spawnQueue.push({
+        x: waypoints[0].c * TILE + TILE / 2, y: waypoints[0].r * TILE + TILE / 2, wp: 1,
+        hp: (45 + wave * 20) * diffMult, maxHp: (45 + wave * 20) * diffMult,
+        speed: 2.05, reward: 14, slowTimer: 0, isBoss: false, armor: 1,
+        phantom: true, phaseTick: i * 30, color: '#94a3b8', radius: 10
+      });
+    }
+  }
+  if (wave >= 11) {
+    const splitters = Math.floor((wave - 9) / 2);
+    for (let i = 0; i < splitters; i++) {
+      spawnQueue.push({
+        x: waypoints[0].c * TILE + TILE / 2, y: waypoints[0].r * TILE + TILE / 2, wp: 1,
+        hp: (95 + wave * 32) * diffMult, maxHp: (95 + wave * 32) * diffMult,
+        speed: 1.15, reward: 18, slowTimer: 0, isBoss: false, armor: 0.85,
+        splitter: true, color: '#10b981', radius: 13
+      });
+    }
+  }
+
+  waveTotalEnemies = spawnQueue.length;
+  if (wave % 5 === 0) {
+    effects.push({ x: 240, y: 150, txt: '⚠️ BOSS-WELLE ' + wave + '!', color: '#f43f5e', life: 85, vy: -0.3 });
+  }
+  updateUI();
+}
+
+// === TOWER & BUILDING ===
+function selectType(type) {
+  buildType = type;
+  selectedTower = null;
+  previewTile = null;
+  document.getElementById('upgrade-bar').style.display = 'none';
+  document.querySelectorAll('.t-btn').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById('t-' + type);
+  if (btn) btn.classList.add('active');
+
+  const hints = {
+    laser: '🔫 Laser: Schneller Allrounder',
+    ice: '❄️ Eis: Verlangsamt Gegner',
+    sniper: '🎯 Sniper: Hohe Reichweite',
+    rocket: '🚀 Rakete: Flächenschaden',
+    mine: '⛏️ Bank: Gold pro Welle',
+    tesla: '⚡ Tesla: Kettenblitz',
+    plasma: '☢️ Plasma: Hoher DPS',
+    cryo: '🌪️ Kryo: Flächen-Frost',
+    orbital: '☄️ Orbital: Große Reichweite',
+    void: '🌌 Void: Massive Explosion'
+  };
+  const wp = document.getElementById('wave-preview');
+  if (wp && !waveRunning && hints[type]) wp.textContent = hints[type];
+}
+
+function getCanvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  const x = (clientX - rect.left) * (canvas.width / rect.width);
+  const y = (clientY - rect.top) * (canvas.height / rect.height);
+  return {
+    c: Math.floor(x / TILE),
+    r: Math.floor(y / TILE)
+  };
+}
+
+function handleCanvasInteraction(e) {
+  e.preventDefault();
+  const { c, r } = getCanvasPos(e);
+
+  if (editMode) {
+    if (editPts.length === 0) editPts.push({ c, r });
+    else {
+      const last = editPts[editPts.length - 1];
+      if (Math.abs(c - last.c) >= Math.abs(r - last.r)) editPts.push({ c, r: last.r });
+      else editPts.push({ c: last.c, r });
+    }
+    playSfx('coin');
+    return;
+  }
+
+  if (gameOver) return;
+
+  const rockIdx = rocks.findIndex(rk => rk.c === c && rk.r === r);
+  if (rockIdx !== -1) {
+    if (gold >= 35 && confirm('🪨 Felsen für 35💰 sprengen?')) {
+      gold -= 35;
+      rocks.splice(rockIdx, 1);
+      playSfx('boom');
+      updateUI();
+    }
+    return;
+  }
+
+  const existing = towers.find(t => t.c === c && t.r === r);
+  if (existing) {
+    selectedTower = existing;
+    updateUpgradeBar();
+    return;
+  }
+
+  selectedTower = null;
+  document.getElementById('upgrade-bar').style.display = 'none';
+
+  const spec = towerTypes[buildType];
+  if (!spec || isPathTile(c, r) || gold < spec.cost) return;
+  if (buildType === 'mine' && towers.filter(t => t.type === 'mine').length >= 2) {
+    alert('Maximal 2 Banken gleichzeitig!');
+    return;
+  }
+
+  if (!previewTile || previewTile.c !== c || previewTile.r !== r) {
+    previewTile = { c, r };
+    playSfx('coin');
+    return;
+  }
+
+  previewTile = null;
+  const onPad = pads.some(p => p.c === c && p.r === r);
+  gold -= spec.cost;
+  playSfx('coin');
+  towers.push({
+    c, r,
+    x: c * TILE + TILE / 2,
+    y: r * TILE + TILE / 2,
+    type: buildType,
+    lvl: 1,
+    cd: 0,
+    spent: spec.cost,
+    boost: onPad ? 1.25 : 1,
+    totalDmg: 0,
+    targetMode: 'first',
+    evolved: false
+  });
+  trackQuestProgress('tower', 1);
+  updateUI();
+}
+
+canvas.addEventListener('click', handleCanvasInteraction);
+canvas.addEventListener('touchend', handleCanvasInteraction);
+canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
