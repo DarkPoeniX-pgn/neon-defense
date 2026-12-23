@@ -656,3 +656,235 @@ function handleCanvasInteraction(e) {
 canvas.addEventListener('click', handleCanvasInteraction);
 canvas.addEventListener('touchend', handleCanvasInteraction);
 canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+function getUpgCost(t) {
+  const disc = 1 - Math.min(0.4, (tech.disc || 0) * 0.05);
+  return Math.floor(towerTypes[t.type].cost * Math.pow(1.55, t.lvl) * disc);
+}
+
+function updateUpgradeBar() {
+  if (!selectedTower) return;
+  const spec = towerTypes[selectedTower.type];
+  const upgCost = getUpgCost(selectedTower);
+  document.getElementById('upgrade-bar').style.display = 'flex';
+  const padTxt = selectedTower.boost > 1 ? '⚡' : '';
+  const extra = selectedTower.type === 'mine' ? ` (+${selectedTower.lvl >= 6 ? 300 : 35 * selectedTower.lvl}💰)` : (selectedTower.lvl >= 6 ? ' ⭐MAX' : '');
+  let info = `${padTxt}${spec.name} St.${selectedTower.lvl}${extra}`;
+  if (selectedTower.evolved) info += ' 🧬EVO';
+  info += ` | 💥 ${Math.round(selectedTower.totalDmg || 0)}`;
+  document.getElementById('sel-info').textContent = info;
+
+  document.getElementById('btn-upg').textContent = selectedTower.lvl >= 6 ? '⭐ MAX' : `⬆️ +1 (${upgCost}💰)`;
+  document.getElementById('btn-upg').disabled = selectedTower.lvl >= 6 || gold < upgCost;
+
+  const evoBtn = document.getElementById('btn-evo');
+  if (evoBtn) {
+    if (selectedTower.lvl >= 6 && !selectedTower.evolved) {
+      const evo = EVO_SPECS[selectedTower.type];
+      evoBtn.style.display = 'inline-block';
+      evoBtn.textContent = `🧬 ${evo.name} (${evo.cost}💰)`;
+      evoBtn.disabled = gold < evo.cost;
+    } else {
+      evoBtn.style.display = 'none';
+    }
+  }
+  updateTargetButton();
+}
+
+function upgradeTower() {
+  if (!selectedTower || selectedTower.lvl >= 6) return;
+  const upgCost = getUpgCost(selectedTower);
+  if (gold < upgCost) return;
+  gold -= upgCost;
+  selectedTower.spent += upgCost;
+  selectedTower.lvl++;
+  playSfx('coin');
+  updateUI();
+  updateUpgradeBar();
+}
+
+function evolveTower() {
+  if (!selectedTower || selectedTower.lvl < 6 || selectedTower.evolved) return;
+  const evo = EVO_SPECS[selectedTower.type];
+  if (!evo || gold < evo.cost) return;
+  gold -= evo.cost;
+  selectedTower.spent += evo.cost;
+  selectedTower.evolved = true;
+  playSfx('coin');
+  effects.push({ x: selectedTower.x, y: selectedTower.y - 16, txt: evo.name + '!', color: '#c084fc', life: 65, vy: -0.6 });
+  updateUI();
+  updateUpgradeBar();
+}
+
+function sellTower() {
+  if (!selectedTower) return;
+  gold += Math.floor(selectedTower.spent * 0.7);
+  playSfx('coin');
+  towers = towers.filter(t => t !== selectedTower);
+  selectedTower = null;
+  document.getElementById('upgrade-bar').style.display = 'none';
+  updateUI();
+}
+
+function cycleTargetMode() {
+  if (!selectedTower) return;
+  const idx = TARGET_MODES.findIndex(m => m.id === (selectedTower.targetMode || 'first'));
+  selectedTower.targetMode = TARGET_MODES[(idx + 1) % TARGET_MODES.length].id;
+  updateTargetButton();
+}
+
+function updateTargetButton() {
+  const btn = document.getElementById('btn-target');
+  if (!btn || !selectedTower) return;
+  const mode = TARGET_MODES.find(m => m.id === (selectedTower.targetMode || 'first')) || TARGET_MODES[0];
+  btn.textContent = mode.label;
+}
+
+function pickBestTarget(t, inRange) {
+  if (!inRange.length) return null;
+  const mode = t.targetMode || 'first';
+  if (mode === 'strong') return inRange.reduce((a, b) => b.hp > a.hp ? b : a);
+  if (mode === 'fast') return inRange.reduce((a, b) => (b.speed || 0) > (a.speed || 0) ? b : a);
+  return inRange[0];
+}
+
+function healBase() {
+  if (gold < 120 || hp >= maxHp || gameOver || paused) return;
+  gold -= 120;
+  hp = Math.min(maxHp, hp + 5);
+  playSfx('coin');
+  updateUI();
+}
+
+function airstrike() {
+  if (gold < 90 || !enemies.length || gameOver || paused) return;
+  gold -= 90;
+  flashTimer = 12;
+  playSfx('boom');
+  const dmg = 80 + wave * 25;
+  enemies.forEach(e => {
+    e.hp -= dmg;
+    addHitFx(e.x, e.y, dmg, '#c084fc');
+  });
+  updateUI();
+}
+
+// === SKILLS & PERKS ===
+function triggerOverdrive() {
+  if (overdriveCd > 0 || gameOver || paused) return;
+  overdriveTimer = 480;
+  overdriveCd = 1800;
+  playSfx('coin');
+  effects.push({ x: 240, y: 190, txt: '⚡ OVERDRIVE AKTIV!', color: '#38bdf8', life: 70, vy: -0.4 });
+}
+
+function triggerFreezeAll() {
+  if (freezeAllCd > 0 || gameOver || paused || !enemies.length) return;
+  freezeAllCd = 2100;
+  flashTimer = 10;
+  playSfx('boom');
+  enemies.forEach(e => { e.slowTimer = 240; e.frozenTimer = 110; });
+  effects.push({ x: 240, y: 190, txt: '❄️ KRYO-IMPULS!', color: '#a5f3fc', life: 70, vy: -0.4 });
+}
+
+function openPerkChoice() {
+  const ov = document.getElementById('perk-overlay');
+  const box = document.getElementById('perk-cards');
+  if (!ov || !box) return;
+  paused = true;
+  const shuffled = PERK_POOL.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+  box.innerHTML = shuffled.map(p => `
+    <button class="upg" onclick="pickPerk('${p.id}')" style="width:100%;text-align:left;padding:10px 12px;background:rgba(30,41,59,0.95);color:#f8fafc;border:1px solid #facc15;">
+      <div style="font-size:13px;font-weight:800;color:#fde047;">${p.title}</div>
+      <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${p.desc}</div>
+    </button>
+  `).join('');
+  ov.style.display = 'flex';
+}
+
+function pickPerk(id) {
+  const perk = PERK_POOL.find(p => p.id === id);
+  if (perk) perk.apply();
+  document.getElementById('perk-overlay').style.display = 'none';
+  paused = false;
+  playSfx('coin');
+  updateUI();
+}
+
+// === SHOP & LAB ===
+function toggleShop() {
+  closeOverlays('shop-overlay');
+  const s = document.getElementById('shop-overlay');
+  const open = s.style.display === 'none';
+  s.style.display = open ? 'flex' : 'none';
+  paused = open;
+  if (open) updateShopUI();
+}
+
+function updateShopUI() {
+  const el = document.getElementById('shop-gems');
+  if (el) el.textContent = gems;
+  const shopItems = [
+    { id: 'tesla', cost: 12 },
+    { id: 'cryo', cost: 20 },
+    { id: 'plasma', cost: 25 },
+    { id: 'orbital', cost: 35 },
+    { id: 'void', cost: 55 }
+  ];
+  shopItems.forEach(item => {
+    const btn = document.getElementById('buy-' + item.id);
+    if (!btn) return;
+    btn.disabled = unlocked[item.id] || gems < item.cost;
+    btn.textContent = unlocked[item.id] ? `✅ ${item.id} freigeschaltet` : btn.dataset.original || btn.textContent;
+  });
+}
+
+function unlockTower(type, cost) {
+  if (unlocked[type] || gems < cost) return;
+  gems -= cost;
+  unlocked[type] = true;
+  localStorage.setItem('tdGems', gems);
+  localStorage.setItem('tdUnlocked', JSON.stringify(unlocked));
+  playSfx('coin');
+  updateShopUI();
+  updateUI();
+}
+
+function toggleLab() {
+  closeOverlays('lab-overlay');
+  const l = document.getElementById('lab-overlay');
+  const open = l.style.display === 'none';
+  l.style.display = open ? 'flex' : 'none';
+  paused = open;
+  if (open) updateLabUI();
+}
+
+function updateLabUI() {
+  const el = document.getElementById('lab-gems');
+  if (el) el.textContent = gems;
+  ['gold', 'hp', 'dmg', 'disc'].forEach(k => {
+    const lvl = tech[k] || 0;
+    const isMax = k === 'disc' && lvl >= 8;
+    const cost = (k === 'dmg' || k === 'disc' ? 4 : 3) + lvl * 2;
+    const lvlEl = document.getElementById('t-lvl-' + k);
+    const costEl = document.getElementById('t-cost-' + k);
+    const btn = document.getElementById('lab-' + k);
+    if (lvlEl) lvlEl.textContent = lvl;
+    if (costEl) costEl.textContent = isMax ? 'MAX' : cost;
+    if (btn) btn.disabled = isMax || gems < cost;
+  });
+}
+
+function buyTech(k) {
+  const lvl = tech[k] || 0;
+  if (k === 'disc' && lvl >= 8) return;
+  const cost = (k === 'dmg' || k === 'disc' ? 4 : 3) + lvl * 2;
+  if (gems < cost) return;
+  gems -= cost;
+  tech[k] = lvl + 1;
+  localStorage.setItem('tdGems', gems);
+  localStorage.setItem('tdTech', JSON.stringify(tech));
+  playSfx('coin');
+  updateLabUI();
+  if (wave === 0) resetGame();
+  else updateUI();
+}
