@@ -583,19 +583,32 @@ function getCanvasPos(e) {
 
 function handleCanvasInteraction(e) {
   e.preventDefault();
-  const { c, r } = getCanvasPos(e);
+  e.stopPropagation();
 
-  if (editMode) {
-    if (editPts.length === 0) editPts.push({ c, r });
-    else {
-      const last = editPts[editPts.length - 1];
-      if (Math.abs(c - last.c) >= Math.abs(r - last.r)) editPts.push({ c, r: last.r });
-      else editPts.push({ c: last.c, r });
-    }
-    playSfx('coin');
-    return;
+  const rect = canvas.getBoundingClientRect();
+  let clientX = 0, clientY = 0;
+
+  if (e.touches && e.touches.length > 0) {
+    clientX = e.touches[0].clientX;
+    clientY = e.touches[0].clientY;
+  } else if (e.changedTouches && e.changedTouches.length > 0) {
+    clientX = e.changedTouches[0].clientX;
+    clientY = e.changedTouches[0].clientY;
+  } else {
+    clientX = e.clientX;
+    clientY = e.clientY;
   }
 
+  const x = (clientX - rect.left) * (canvas.width / rect.width);
+  const y = (clientY - rect.top) * (canvas.height / rect.height);
+  const c = Math.floor(x / TILE);
+  const r = Math.floor(y / TILE);
+
+  // DEBUG: Zeigt dir die Koordinaten an
+  alert(`Tippen erkannt!\nFeld: ${c}, ${r}\nGold: ${gold}\nTyp: ${buildType}`);
+
+  // Hier die normale Logik (erstmal nur Alert)
+}
   if (gameOver) return;
 
   const rockIdx = rocks.findIndex(rk => rk.c === c && rk.r === r);
