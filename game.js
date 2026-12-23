@@ -613,6 +613,66 @@ function handleCanvasInteraction(e) {
   if (existing) {
     selectedTower = existing;
     updateUpgradeBar();
+function getCanvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  let clientX, clientY;
+
+  if (e.touches && e.touches.length > 0) {
+    clientX = e.touches[0].clientX;
+    clientY = e.touches[0].clientY;
+  } else if (e.changedTouches && e.changedTouches.length > 0) {
+    clientX = e.changedTouches[0].clientX;
+    clientY = e.changedTouches[0].clientY;
+  } else {
+    clientX = e.clientX;
+    clientY = e.clientY;
+  }
+
+  const x = (clientX - rect.left) * (canvas.width / rect.width);
+  const y = (clientY - rect.top) * (canvas.height / rect.height);
+
+  return {
+    c: Math.floor(x / TILE),
+    r: Math.floor(y / TILE)
+  };
+}
+
+function handleCanvasInteraction(e) {
+  e.preventDefault();
+  e.stopPropagation();
+
+  const { c, r } = getCanvasPos(e);
+
+  // Sicherheitscheck
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+
+  if (editMode) {
+    editPts.push({ c, r });
+    playSfx('coin');
+    return;
+  }
+
+  if (gameOver) return;
+
+  // Felsen sprengen
+  const rockIdx = rocks.findIndex(rk => rk.c === c && rk.r === r);
+  if (rockIdx !== -1) {
+    if (gold >= 35) {
+      if (confirm('Felsen für 35💰 sprengen?')) {
+        gold -= 35;
+        rocks.splice(rockIdx, 1);
+        playSfx('boom');
+        updateUI();
+      }
+    }
+    return;
+  }
+
+  // Bestehenden Turm auswählen
+  const existing = towers.find(t => t.c === c && t.r === r);
+  if (existing) {
+    selectedTower = existing;
+    updateUpgradeBar();
     return;
   }
 
@@ -620,22 +680,20 @@ function handleCanvasInteraction(e) {
   document.getElementById('upgrade-bar').style.display = 'none';
 
   const spec = towerTypes[buildType];
-  if (!spec || isPathTile(c, r) || gold < spec.cost) return;
+  if (!spec) return;
+  if (isPathTile(c, r)) return;
+  if (gold < spec.cost) return;
+
   if (buildType === 'mine' && towers.filter(t => t.type === 'mine').length >= 2) {
-    alert('Maximal 2 Banken gleichzeitig!');
+    alert('Maximal 2 Banken!');
     return;
   }
 
-  if (!previewTile || previewTile.c !== c || previewTile.r !== r) {
-    previewTile = { c, r };
-    playSfx('coin');
-    return;
-  }
-
-  previewTile = null;
+  // Platzieren (ein Tap reicht jetzt)
   const onPad = pads.some(p => p.c === c && p.r === r);
   gold -= spec.cost;
   playSfx('coin');
+
   towers.push({
     c, r,
     x: c * TILE + TILE / 2,
@@ -649,12 +707,15 @@ function handleCanvasInteraction(e) {
     targetMode: 'first',
     evolved: false
   });
+
+  previewTile = null;
   trackQuestProgress('tower', 1);
   updateUI();
 }
 
+// Events neu setzen
 canvas.addEventListener('click', handleCanvasInteraction);
-canvas.addEventListener('touchend', handleCanvasInteraction);
+canvas.addEventListener('touchend', handleCanvasInteraction, { passive: false });
 canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 function getUpgCost(t) {
   const disc = 1 - Math.min(0.4, (tech.disc || 0) * 0.05);
