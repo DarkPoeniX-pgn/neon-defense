@@ -1482,7 +1482,6 @@ function updateUI() {
 
   if (selectedTower) updateUpgradeBar();
 }
-// === ZEICHNEN ===
 function draw() {
   gfxTick++;
   ctx.fillStyle = '#0f172a';
@@ -1497,9 +1496,25 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
+  // Raster (Felder sichtbar machen)
+  ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+  ctx.lineWidth = 1;
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * TILE, 0);
+    ctx.lineTo(c * TILE, canvas.height);
+    ctx.stroke();
+  }
+  for (let r = 0; r <= ROWS; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * TILE);
+    ctx.lineTo(canvas.width, r * TILE);
+    ctx.stroke();
+  }
+
   // Weg
-  ctx.strokeStyle = '#1e2937';
-  ctx.lineWidth = 28;
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 32;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -1511,14 +1526,22 @@ function draw() {
   });
   ctx.stroke();
 
+  // Weg-Mitte (heller)
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 18;
+  ctx.stroke();
+
   // Pads & Rocks
   pads.forEach(p => {
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-    ctx.fillRect(p.c * TILE + 4, p.r * TILE + 4, TILE - 8, TILE - 8);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.fillRect(p.c * TILE + 5, p.r * TILE + 5, TILE - 10, TILE - 10);
   });
   rocks.forEach(rk => {
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
     ctx.fillRect(rk.c * TILE + 6, rk.r * TILE + 6, TILE - 12, TILE - 12);
+    ctx.strokeRect(rk.c * TILE + 6, rk.r * TILE + 6, TILE - 12, TILE - 12);
   });
 
   // Türme
@@ -1541,7 +1564,7 @@ function draw() {
     }
   });
 
-  // Preview
+  // Preview-Feld
   if (previewTile) {
     ctx.strokeStyle = '#fde047';
     ctx.lineWidth = 2;
@@ -1607,6 +1630,7 @@ function draw() {
     }
   }
 }
+
 
 function loop() {
   for (let s = 0; s < gameSpeed; s++) step();
