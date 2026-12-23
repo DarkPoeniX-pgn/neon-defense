@@ -1227,3 +1227,258 @@ function importSaveCode() {
     alert('❌ Ungültiger Code!');
   }
 }
+// === GAME LOOP ===
+function step() {
+  if (gameOver || paused || editMode) return;
+
+  if (spawnQueue.length > 0) {
+    if (--spawnTimer <= 0) {
+      enemies.push(spawnQueue.shift());
+      spawnTimer = Math.max(18, 42 - wave * 2);
+    }
+  } else if (enemies.length === 0 && waveRunning) {
+    waveRunning = false;
+    autoCd = 90;
+    trackQuestProgress('wave', wave);
+
+    const diffKey = String(diffMult);
+    if (wave > (diffBest[diffKey] || 0)) {
+      diffBest[diffKey] = wave;
+      localStorage.setItem('tdDiffBest', JSON.stringify(diffBest));
+      updateDiffLocks();
+    }
+
+    if (wave === 20 && currentMap < 5) {
+      effects.push({ x: 240, y: 180, txt: `🎉 K${currentMap + 2} FREIGESCHALTET!`, color: '#4ade80', life: 95, vy: -0.4 });
+      playSfx('coin');
+    }
+
+    document.getElementById('btn-wave').disabled = false;
+    let mined = 0;
+    towers.forEach(t => { 
+      if (t.type === 'mine') mined += (t.lvl >= 6 ? 320 : 40 * t.lvl); 
+    });
+    if (mined > 0) { gold += Math.floor(mined * runPerks.gold); playSfx('coin'); }
+
+    if (wave > 0 && wave % 5 === 0 && lastPerkWave !== wave) {
+      lastPerkWave = wave;
+      openPerkChoice();
+    }
+
+    updateUI();
+  } else if (!waveRunning && autoWave && wave > 0 && --autoCd <= 0) {
+    startWave();
+  }
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    if (e.slowTimer > 0) e.slowTimer--;
+    if (e.frozenTimer > 0) e.frozenTimer--;
+
+    if (e.healer && --e.healCd <= 0) {
+      e.healCd = 110;
+      enemies.forEach(other => {
+        if (Math.hypot(other.x - e.x, other.y - e.y) <= 75) {
+          other.hp = Math.min(other.maxHp, other.hp + other.maxHp * 0.12);
+        }
+      });
+    }
+
+    let spd = e.speed * (e.slowTimer > 0 || e.frozenTimer > 0 ? 0.5 : 1);
+    const target = waypoints[e.wp];
+    if (!target) { enemies.splice(i, 1); continue; }
+    const tx = target.c * TILE + TILE / 2;
+    const ty = target.r * TILE + TILE / 2;
+    const dx = tx - e.x, dy = ty - e.y, dist = Math.hypot(dx, dy);
+
+    if (dist < spd) {
+      if (++e.wp >= waypoints.length) {
+        hp--;
+        enemies.splice(i, 1);
+        updateUI();
+        if (hp <= 0) {
+          gameOver = true;
+          document.getElementById('end-wave').textContent = wave;
+          document.getElementById('gameover-overlay').style.display = 'flex';
+          addScoreToLeaderboard(wave);
+        }
+      }
+    } else {
+      e.x += (dx / dist) * spd;
+      e.y += (dy / dist) * spd;
+    }
+  }
+
+  const dmgTech = 1 + (tech.dmg || 0) * 0.1;
+  const prestigeBonus = 1 + prestigeLevel * 0.10;
+  const tactBonus = commanderClass === 'tact' ? 1.12 : 1;
+  const totalDmgMult = dmgTech * prestigeBonus * tactBonus * runPerks.dmg;
+
+  towers.forEach(t => {
+    if (t.type === 'mine') return;
+    const spec = towerTypes[t.type];
+    const range = (spec.range + (t.lvl - 1) * 16) * t.boost * runPerks.range;
+    const isMax = t.lvl >= 6;
+    let dmg = spec.dmg * (1 + (t.lvl - 1) * 0.55) * t.boost * totalDmgMult;
+    if (t.type === 'sniper' && isMax) dmg *= 1.5;
+    if (t.evolved) dmg *= 1.25;
+
+    if (t.cd > 0) { t.cd--; return; }
+
+    const inRange = enemies.filter(e => Math.hypot(e.x - t.x, e.y - t.y) <= range);
+    const target = pickBestTarget(t, inRange);
+    if (target) {
+      t.cd = Math.max(6, Math.floor((spec.rate - (t.lvl - 1) * 3) / runPerks.rate));
+      playSfx('shoot');
+      bullets.push({
+        owner: t,
+        x: t.x, y: t.y,
+        target,
+        dmg,
+        color: spec.color,
+        slow: spec.slow,
+        splash: spec.splash * (t.type === 'rocket' && isMax ? 1.8 : 1) * runPerks.splash,
+        pierce: t.type === 'sniper' || t.type === 'plasma' || t.type === 'orbital',
+        chain: (t.type === 'laser' && isMax) || t.type === 'tesla',
+        chainCount: t.type === 'tesla' ? (isMax ? 4 : 2) : 1,
+        superFreeze: t.type === 'ice' && isMax
+      });
+    }
+  });
+
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    const dx = b.target.x - b.x, dy = b.target.y - b.y, dist = Math.hypot(dx, dy);
+    if (dist < 10) {
+      const applyDmg = (enemy, amount) => {
+        const finalDmg = amount * (enemy.isBoss ? runPerks.bossDmg : 1) * (enemy.shield ? 0.15 : 1);
+        enemy.hp -= finalDmg;
+        addHitFx(enemy.x, enemy.y, finalDmg, b.color);
+        if (b.owner) b.owner.totalDmg = (b.owner.totalDmg || 0) + finalDmg;
+      };
+
+      if (b.splash > 0) {
+        playSfx('boom');
+        enemies.forEach(e => {
+          if (Math.hypot(e.x - b.target.x, e.y - b.target.y) <= b.splash) applyDmg(e, b.dmg);
+        });
+      } else {
+        applyDmg(b.target, b.dmg * (b.pierce ? 1 : b.target.armor));
+        if (b.slow > 0) {
+          b.target.slowTimer = b.superFreeze ? 180 : 90;
+          if (b.superFreeze) b.target.armor = Math.min(1, b.target.armor + 0.15);
+        }
+        if (b.chain) {
+          let hits = 0, last = b.target;
+          enemies.forEach(e => {
+            if (hits < b.chainCount && e !== last && Math.hypot(e.x - last.x, e.y - last.y) <= 95) {
+              applyDmg(e, b.dmg * 0.75);
+              last = e;
+              hits++;
+            }
+          });
+        }
+      }
+      bullets.splice(i, 1);
+    } else {
+      b.x += (dx / dist) * 8;
+      b.y += (dy / dist) * 8;
+    }
+  }
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    if (e.hp <= 0) {
+      gold += Math.floor(e.reward * runPerks.gold);
+      trackQuestProgress('kill', 1);
+      if (e.isBoss) {
+        gems += 2;
+        localStorage.setItem('tdGems', gems);
+        addHitFx(e.x, e.y - 12, 2, '#38bdf8');
+      }
+      if (e.splitter && !e.didSplit) {
+        e.didSplit = true;
+        for (let k = 0; k < 3; k++) {
+          enemies.push({
+            x: e.x + (k - 1) * 8, y: e.y + (k - 1) * 6, wp: e.wp,
+            hp: e.maxHp * 0.25, maxHp: e.maxHp * 0.25,
+            speed: 2.35, reward: 5, slowTimer: 0, isBoss: false, armor: 1,
+            color: '#6ee7b7', radius: 7
+          });
+        }
+      }
+      enemies.splice(i, 1);
+      playSfx('coin');
+      updateUI();
+    }
+  }
+
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const fx = effects[i];
+    if (fx.vx) fx.x += fx.vx;
+    fx.y += fx.vy;
+    if (--fx.life <= 0) effects.splice(i, 1);
+  }
+
+  if (overdriveTimer > 0) overdriveTimer--;
+  if (overdriveCd > 0) overdriveCd--;
+  if (freezeAllCd > 0) freezeAllCd--;
+
+  towers.forEach(t => {
+    const hasBankNeighbor = towers.some(o => o !== t && o.type === 'mine' && Math.abs(o.c - t.c) <= 1 && Math.abs(o.r - t.r) <= 1);
+    const bonusTicks = (overdriveTimer > 0 ? 1 : 0) + (hasBankNeighbor && Math.random() < 0.18 ? 1 : 0) + (t.evolved && Math.random() < 0.35 ? 1 : 0);
+    if (t.cd > 0 && bonusTicks > 0) t.cd = Math.max(0, t.cd - bonusTicks);
+  });
+
+  if (wave > 1 && wave > (bestScores[currentMap] || 0) && !recordBannerShown) {
+    recordBannerShown = true;
+    effects.push({ x: 240, y: 120, txt: '🏆 NEUER KARTEN-REKORD!', color: '#fde047', life: 95, vy: -0.25 });
+  }
+}
+
+function updateUI() {
+  document.getElementById('hp').textContent = hp;
+  document.getElementById('max-hp').textContent = maxHp;
+  document.getElementById('gold').textContent = gold;
+  document.getElementById('gems').textContent = gems;
+  document.getElementById('wave').textContent = wave;
+  document.getElementById('best').textContent = bestScores[currentMap] || 0;
+
+  document.getElementById('btn-heal').disabled = gold < 120 || hp >= maxHp || gameOver || paused;
+  document.getElementById('btn-nuke').disabled = gold < 90 || enemies.length === 0 || gameOver || paused;
+
+  ['laser','ice','sniper','rocket','mine','tesla','plasma','cryo','orbital','void'].forEach(t => {
+    const el = document.getElementById('t-' + t);
+    if (!el) return;
+    el.style.opacity = gold < towerTypes[t].cost ? '0.4' : '1';
+    if (['tesla','plasma','cryo','orbital','void'].includes(t)) {
+      el.style.display = unlocked[t] ? 'inline-block' : 'none';
+    }
+  });
+
+  const wBtn = document.getElementById('btn-wave');
+  if (wBtn && !gameOver && !editMode) {
+    if (waveRunning && spawnQueue.length === 0 && enemies.length > 0 && enemies.length <= 2) {
+      wBtn.disabled = false;
+      wBtn.textContent = `⚡ Welle ${wave + 1} (+30💰)`;
+      wBtn.style.background = 'linear-gradient(180deg, #fde047, #eab308)';
+      wBtn.style.color = '#422006';
+    } else if (!waveRunning) {
+      wBtn.style.background = '';
+      wBtn.style.color = '';
+    }
+  }
+
+  const odBtn = document.getElementById('btn-overdrive');
+  const frBtn = document.getElementById('btn-freezeall');
+  if (odBtn) {
+    odBtn.disabled = overdriveCd > 0 || gameOver;
+    odBtn.textContent = overdriveTimer > 0 ? `⚡ AKTIV (${Math.ceil(overdriveTimer / 60)}s)` : overdriveCd > 0 ? `⚡ Overdrive (${Math.ceil(overdriveCd / 60)}s)` : '⚡ Overdrive (Bereit)';
+  }
+  if (frBtn) {
+    frBtn.disabled = freezeAllCd > 0 || gameOver;
+    frBtn.textContent = freezeAllCd > 0 ? `❄️ Kryo-Impuls (${Math.ceil(freezeAllCd / 60)}s)` : '❄️ Kryo-Impuls (Bereit)';
+  }
+
+  if (selectedTower) updateUpgradeBar();
+}
