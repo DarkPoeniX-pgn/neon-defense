@@ -1482,3 +1482,147 @@ function updateUI() {
 
   if (selectedTower) updateUpgradeBar();
 }
+// === ZEICHNEN ===
+function draw() {
+  gfxTick++;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Sterne
+  ctx.fillStyle = '#e2e8f0';
+  bgStars.forEach(s => {
+    ctx.globalAlpha = s.a;
+    ctx.fillRect(s.x, s.y, s.r, s.r);
+    s.a = Math.sin(gfxTick / 30 + s.x) * 0.4 + 0.6;
+  });
+  ctx.globalAlpha = 1;
+
+  // Weg
+  ctx.strokeStyle = '#1e2937';
+  ctx.lineWidth = 28;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  waypoints.forEach((p, i) => {
+    const x = p.c * TILE + TILE / 2;
+    const y = p.r * TILE + TILE / 2;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Pads & Rocks
+  pads.forEach(p => {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.fillRect(p.c * TILE + 4, p.r * TILE + 4, TILE - 8, TILE - 8);
+  });
+  rocks.forEach(rk => {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(rk.c * TILE + 6, rk.r * TILE + 6, TILE - 12, TILE - 12);
+  });
+
+  // Türme
+  towers.forEach(t => {
+    const spec = towerTypes[t.type];
+    ctx.fillStyle = spec.color;
+    ctx.fillRect(t.x - 14, t.y - 14, 28, 28);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.lvl + (t.evolved ? '★' : ''), t.x, t.y + 4);
+
+    if (showAllRanges || selectedTower === t) {
+      ctx.strokeStyle = spec.color;
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, (spec.range + (t.lvl - 1) * 16) * t.boost * runPerks.range, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  });
+
+  // Preview
+  if (previewTile) {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(previewTile.c * TILE + 2, previewTile.r * TILE + 2, TILE - 4, TILE - 4);
+  }
+
+  // Gegner
+  enemies.forEach(e => {
+    ctx.fillStyle = e.color;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // HP-Bar
+    const barW = e.radius * 2;
+    ctx.fillStyle = '#1e2937';
+    ctx.fillRect(e.x - barW / 2, e.y - e.radius - 8, barW, 4);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(e.x - barW / 2, e.y - e.radius - 8, barW * (e.hp / e.maxHp), 4);
+  });
+
+  // Bullets
+  bullets.forEach(b => {
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Effekte
+  effects.forEach(fx => {
+    ctx.globalAlpha = Math.min(1, fx.life / 12);
+    ctx.fillStyle = fx.color;
+    if (fx.dot) {
+      ctx.fillRect(fx.x, fx.y, 2.5, 2.5);
+    } else {
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(fx.txt, fx.x, fx.y);
+    }
+  });
+  ctx.globalAlpha = 1;
+
+  if (flashTimer > 0) {
+    ctx.fillStyle = `rgba(168, 85, 247, ${flashTimer * 0.03})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    flashTimer--;
+  }
+
+  if (gameOver) {
+    const mvpEl = document.getElementById('mvp-summary');
+    if (mvpEl && towers.length > 0) {
+      let mvp = towers[0];
+      towers.forEach(t => { if ((t.totalDmg || 0) > (mvp.totalDmg || 0)) mvp = t; });
+      const spec = towerTypes[mvp.type];
+      mvpEl.textContent = (mvp.totalDmg || 0) > 0
+        ? `👑 MVP-Turm: ${spec.name} (${Math.round(mvp.totalDmg).toLocaleString('de-DE')} Schaden)`
+        : '';
+    }
+  }
+}
+
+function loop() {
+  for (let s = 0; s < gameSpeed; s++) step();
+  draw();
+  updateUI();
+  requestAnimationFrame(loop);
+}
+
+// === INIT ===
+window.addEventListener('DOMContentLoaded', () => {
+  updateDiffLocks();
+  updateDailyButton();
+  updatePrestigeUI();
+  openStartMenu();
+  if (canClaimDaily()) setTimeout(openDailyReward, 350);
+});
+
+resetGame();
+loop();
