@@ -4,7 +4,6 @@ const COLS = 12, ROWS = 10, TILE = 40;
 canvas.width = COLS * TILE;
 canvas.height = ROWS * TILE;
 
-// === KONSTANTEN & DATEN ===
 const maps = [
   [{c:0,r:1},{c:9,r:1},{c:9,r:4},{c:2,r:4},{c:2,r:7},{c:10,r:7},{c:10,r:9}],
   [{c:0,r:1},{c:10,r:1},{c:10,r:8},{c:1,r:8},{c:1,r:3},{c:8,r:3},{c:8,r:6},{c:4,r:6},{c:4,r:5}],
@@ -69,7 +68,6 @@ const TARGET_MODES = [
 
 const DAILY_REWARDS = [5, 8, 12, 15, 20, 25, 40];
 
-// === SPIELZUSTAND ===
 let currentMap = 0;
 let diffMult = 0.75;
 let waypoints = maps[0];
@@ -121,7 +119,6 @@ let waveTotalEnemies = 0;
 const bgStars = Array.from({ length: 45 }, () => ({
   x: Math.random() * 480, y: Math.random() * 400, r: Math.random() * 1.6 + 0.4, a: Math.random()
 }));
-// === AUDIO ===
 function playSfx(type) {
   if (!soundOn) return;
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -165,7 +162,6 @@ function addHitFx(x, y, dmg, color) {
   }
 }
 
-// === UI HELPER ===
 function closeOverlays(except = '') {
   ['lab-overlay', 'shop-overlay', 'rank-overlay', 'help-overlay', 'road-overlay', 'quest-overlay', 'perk-overlay', 'daily-overlay', 'backup-overlay'].forEach(id => {
     const el = document.getElementById(id);
@@ -235,7 +231,6 @@ document.addEventListener('fullscreenchange', () => {
   if (btn) btn.textContent = document.fullscreenElement ? '✖' : '⛶';
 });
 
-// === START MENU ===
 function updateStartMenuUI() {
   const gEl = document.getElementById('menu-gems');
   const bEl = document.getElementById('menu-best');
@@ -304,7 +299,6 @@ function openOverlayFromMenu(id) {
   else if (id === 'quest-overlay') toggleQuests();
 }
 
-// === MAP & DIFFICULTY ===
 function toggleRoad() {
   closeOverlays('road-overlay');
   const r = document.getElementById('road-overlay');
@@ -410,7 +404,6 @@ function isPathTile(c, r) {
   }
   return false;
 }
-// === GAME RESET & WAVE ===
 function resetGame() {
   maxHp = 20 + (tech.hp || 0) * 5 + (commanderClass === 'def' ? 10 : 0);
   hp = maxHp;
@@ -543,7 +536,6 @@ function startWave() {
   updateUI();
 }
 
-// === TOWER & BUILDING ===
 function selectType(type) {
   buildType = type;
   selectedTower = null;
@@ -571,64 +563,7 @@ function selectType(type) {
 
 function getCanvasPos(e) {
   const rect = canvas.getBoundingClientRect();
-  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-  const x = (clientX - rect.left) * (canvas.width / rect.width);
-  const y = (clientY - rect.top) * (canvas.height / rect.height);
-  return {
-    c: Math.floor(x / TILE),
-    r: Math.floor(y / TILE)
-  };
-}
-
-function handleCanvasInteraction(e) {
-  e.preventDefault();
-  e.stopPropagation();
-
-  const rect = canvas.getBoundingClientRect();
   let clientX = 0, clientY = 0;
-
-  if (e.touches && e.touches.length > 0) {
-    clientX = e.touches[0].clientX;
-    clientY = e.touches[0].clientY;
-  } else if (e.changedTouches && e.changedTouches.length > 0) {
-    clientX = e.changedTouches[0].clientX;
-    clientY = e.changedTouches[0].clientY;
-  } else {
-    clientX = e.clientX;
-    clientY = e.clientY;
-  }
-
-  const x = (clientX - rect.left) * (canvas.width / rect.width);
-  const y = (clientY - rect.top) * (canvas.height / rect.height);
-  const c = Math.floor(x / TILE);
-  const r = Math.floor(y / TILE);
-
-  // DEBUG: Zeigt dir die Koordinaten an
-  alert(`Tippen erkannt!\nFeld: ${c}, ${r}\nGold: ${gold}\nTyp: ${buildType}`);
-
-  // Hier die normale Logik (erstmal nur Alert)
-}
-  if (gameOver) return;
-
-  const rockIdx = rocks.findIndex(rk => rk.c === c && rk.r === r);
-  if (rockIdx !== -1) {
-    if (gold >= 35 && confirm('🪨 Felsen für 35💰 sprengen?')) {
-      gold -= 35;
-      rocks.splice(rockIdx, 1);
-      playSfx('boom');
-      updateUI();
-    }
-    return;
-  }
-
-  const existing = towers.find(t => t.c === c && t.r === r);
-  if (existing) {
-    selectedTower = existing;
-    updateUpgradeBar();
-function getCanvasPos(e) {
-  const rect = canvas.getBoundingClientRect();
-  let clientX, clientY;
 
   if (e.touches && e.touches.length > 0) {
     clientX = e.touches[0].clientX;
@@ -655,8 +590,6 @@ function handleCanvasInteraction(e) {
   e.stopPropagation();
 
   const { c, r } = getCanvasPos(e);
-
-  // Sicherheitscheck
   if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
 
   if (editMode) {
@@ -667,21 +600,17 @@ function handleCanvasInteraction(e) {
 
   if (gameOver) return;
 
-  // Felsen sprengen
   const rockIdx = rocks.findIndex(rk => rk.c === c && rk.r === r);
   if (rockIdx !== -1) {
-    if (gold >= 35) {
-      if (confirm('Felsen für 35💰 sprengen?')) {
-        gold -= 35;
-        rocks.splice(rockIdx, 1);
-        playSfx('boom');
-        updateUI();
-      }
+    if (gold >= 35 && confirm('Felsen für 35💰 sprengen?')) {
+      gold -= 35;
+      rocks.splice(rockIdx, 1);
+      playSfx('boom');
+      updateUI();
     }
     return;
   }
 
-  // Bestehenden Turm auswählen
   const existing = towers.find(t => t.c === c && t.r === r);
   if (existing) {
     selectedTower = existing;
@@ -693,16 +622,12 @@ function handleCanvasInteraction(e) {
   document.getElementById('upgrade-bar').style.display = 'none';
 
   const spec = towerTypes[buildType];
-  if (!spec) return;
-  if (isPathTile(c, r)) return;
-  if (gold < spec.cost) return;
-
+  if (!spec || isPathTile(c, r) || gold < spec.cost) return;
   if (buildType === 'mine' && towers.filter(t => t.type === 'mine').length >= 2) {
     alert('Maximal 2 Banken!');
     return;
   }
 
-  // Platzieren (ein Tap reicht jetzt)
   const onPad = pads.some(p => p.c === c && p.r === r);
   gold -= spec.cost;
   playSfx('coin');
@@ -726,7 +651,6 @@ function handleCanvasInteraction(e) {
   updateUI();
 }
 
-// Events neu setzen
 canvas.addEventListener('click', handleCanvasInteraction);
 canvas.addEventListener('touchend', handleCanvasInteraction, { passive: false });
 canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
@@ -842,7 +766,6 @@ function airstrike() {
   updateUI();
 }
 
-// === SKILLS & PERKS ===
 function triggerOverdrive() {
   if (overdriveCd > 0 || gameOver || paused) return;
   overdriveTimer = 480;
@@ -884,7 +807,6 @@ function pickPerk(id) {
   updateUI();
 }
 
-// === SHOP & LAB ===
 function toggleShop() {
   closeOverlays('shop-overlay');
   const s = document.getElementById('shop-overlay');
@@ -962,7 +884,6 @@ function buyTech(k) {
   if (wave === 0) resetGame();
   else updateUI();
 }
-// === PRESTIGE ===
 function updatePrestigeUI() {
   const btn = document.getElementById('btn-prestige');
   if (!btn) return;
@@ -1004,7 +925,6 @@ function changeCommanderClass() {
   localStorage.setItem('tdClass', commanderClass);
 }
 
-// === QUESTS ===
 const QUEST_STORAGE = 'neonTD_quests_v1';
 
 function getQuestData() {
@@ -1096,7 +1016,6 @@ function toggleQuests() {
   if (isHidden) renderQuests();
 }
 
-// === LEADERBOARD ===
 const STORAGE_KEY_SCORES = 'neonTD_highscores';
 const STORAGE_KEY_NAME = 'neonTD_playerName';
 
@@ -1146,7 +1065,6 @@ function toggleRank() {
   if (isHidden) renderLeaderboard();
 }
 
-// === DAILY REWARDS ===
 const DAILY_STORAGE = 'neonTD_dailyReward_v1';
 
 function getTodayStr() { return new Date().toLocaleDateString('de-DE'); }
@@ -1253,7 +1171,6 @@ function claimDailyReward() {
   updateDailyButton();
 }
 
-// === BACKUP ===
 const BACKUP_KEYS = [
   'tdCustomMap', 'tdBestMaps', 'tdDiffBest', 'tdGems', 'tdTech',
   'tdUnlocked', 'tdName', 'neonTD_highscores', 'neonTD_playerName',
@@ -1301,7 +1218,6 @@ function importSaveCode() {
     alert('❌ Ungültiger Code!');
   }
 }
-// === GAME LOOP ===
 function step() {
   if (gameOver || paused || editMode) return;
 
@@ -1570,7 +1486,7 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
-  // Raster (Felder sichtbar machen)
+  // Raster
   ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
   ctx.lineWidth = 1;
   for (let c = 0; c <= COLS; c++) {
@@ -1600,7 +1516,6 @@ function draw() {
   });
   ctx.stroke();
 
-  // Weg-Mitte (heller)
   ctx.strokeStyle = '#475569';
   ctx.lineWidth = 18;
   ctx.stroke();
@@ -1638,7 +1553,7 @@ function draw() {
     }
   });
 
-  // Preview-Feld
+  // Preview
   if (previewTile) {
     ctx.strokeStyle = '#fde047';
     ctx.lineWidth = 2;
@@ -1652,7 +1567,6 @@ function draw() {
     ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // HP-Bar
     const barW = e.radius * 2;
     ctx.fillStyle = '#1e2937';
     ctx.fillRect(e.x - barW / 2, e.y - e.radius - 8, barW, 4);
@@ -1704,7 +1618,6 @@ function draw() {
     }
   }
 }
-
 
 function loop() {
   for (let s = 0; s < gameSpeed; s++) step();
