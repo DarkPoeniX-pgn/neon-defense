@@ -888,3 +888,342 @@ function buyTech(k) {
   if (wave === 0) resetGame();
   else updateUI();
 }
+// === PRESTIGE ===
+function updatePrestigeUI() {
+  const btn = document.getElementById('btn-prestige');
+  if (!btn) return;
+  const maxW = Math.max(...bestScores);
+  const reqWave = 40 + prestigeLevel * 10;
+  if (maxW >= reqWave) {
+    btn.disabled = false;
+    btn.textContent = `✨ PRESTIGE AUSLÖSEN! -> Stufe ${prestigeLevel + 1} (+${(prestigeLevel + 1) * 10}% DMG)`;
+    btn.style.background = 'linear-gradient(180deg, #fde047, #f59e0b)';
+  } else {
+    btn.disabled = true;
+    btn.textContent = `✨ Prestige Stufe ${prestigeLevel} (+${prestigeLevel * 10}% DMG) • Ziel: W${reqWave}`;
+    btn.style.background = '';
+  }
+}
+
+function triggerPrestige() {
+  const maxW = Math.max(...bestScores);
+  const reqWave = 40 + prestigeLevel * 10;
+  if (maxW < reqWave) return;
+  if (!confirm(`✨ Prestige starten?\n\n+10% Schaden (Gesamt: +${(prestigeLevel + 1) * 10}%).\nKarten-Rekorde werden zurückgesetzt.`)) return;
+
+  prestigeLevel++;
+  localStorage.setItem('tdPrestige', prestigeLevel);
+  bestScores = [0,0,0,0,0,0,0];
+  localStorage.setItem('tdBestMaps', JSON.stringify(bestScores));
+  gems += 25;
+  localStorage.setItem('tdGems', gems);
+  playSfx('coin');
+  updatePrestigeUI();
+  updateStartMenuUI();
+  alert(`🎉 Prestige-Stufe ${prestigeLevel} erreicht!`);
+}
+
+function changeCommanderClass() {
+  const sel = document.getElementById('menu-class-sel');
+  if (!sel) return;
+  commanderClass = sel.value;
+  localStorage.setItem('tdClass', commanderClass);
+}
+
+// === QUESTS ===
+const QUEST_STORAGE = 'neonTD_quests_v1';
+
+function getQuestData() {
+  const today = new Date().toLocaleDateString('de-DE');
+  let data = JSON.parse(localStorage.getItem(QUEST_STORAGE));
+  if (!data) {
+    data = { lastDay: today, stats: { totalKills: 0, totalTowers: 0, maxWave: 0 }, daily: { kills: 0, waves: 0, towers: 0 }, claimed: {} };
+  } else {
+    if (!data.daily) data.daily = { kills: 0, waves: 0, towers: 0 };
+    if (data.lastDay !== today) {
+      data.lastDay = today;
+      data.daily = { kills: 0, waves: 0, towers: 0 };
+      ['daily_kills', 'daily_waves', 'daily_towers', 'daily_kills_hard'].forEach(k => delete data.claimed[k]);
+    }
+  }
+  return data;
+}
+
+function saveQuestData(data) {
+  localStorage.setItem(QUEST_STORAGE, JSON.stringify(data));
+}
+
+function trackQuestProgress(type, amount = 1) {
+  const data = getQuestData();
+  if (type === 'kill') { data.stats.totalKills += amount; data.daily.kills += amount; }
+  else if (type === 'tower') { data.stats.totalTowers += amount; data.daily.towers = (data.daily.towers || 0) + amount; }
+  else if (type === 'wave') { if (amount > data.stats.maxWave) data.stats.maxWave = amount; data.daily.waves += 1; }
+  saveQuestData(data);
+}
+
+function getQuestList(data) {
+  return [
+    { id: 'daily_towers', title: '📅 8 Türme errichten', cur: data.daily.towers || 0, max: 8, reward: 2 },
+    { id: 'daily_kills', title: '📅 50 Gegner besiegen', cur: data.daily.kills, max: 50, reward: 3 },
+    { id: 'daily_waves', title: '📅 8 Wellen schaffen', cur: data.daily.waves, max: 8, reward: 4 },
+    { id: 'daily_kills_hard', title: '📅 180 Gegner an einem Tag', cur: data.daily.kills, max: 180, reward: 6 },
+    { id: 'ach_tower15', title: '🏆 15 Türme bauen', cur: data.stats.totalTowers, max: 15, reward: 4 },
+    { id: 'ach_tower100', title: '🏆 100 Türme bauen', cur: data.stats.totalTowers, max: 100, reward: 10 },
+    { id: 'ach_tower350', title: '🏆 350 Türme bauen', cur: data.stats.totalTowers, max: 350, reward: 20 },
+    { id: 'ach_kill250', title: '🏆 250 Gegner', cur: data.stats.totalKills, max: 250, reward: 5 },
+    { id: 'ach_kill1500', title: '🏆 1.500 Gegner', cur: data.stats.totalKills, max: 1500, reward: 15 },
+    { id: 'ach_kill5000', title: '🏆 5.000 Gegner', cur: data.stats.totalKills, max: 5000, reward: 30 },
+    { id: 'ach_wave10', title: '🏆 Welle 10', cur: data.stats.maxWave, max: 10, reward: 5 },
+    { id: 'ach_wave20', title: '🏆 Welle 20', cur: data.stats.maxWave, max: 20, reward: 12 },
+    { id: 'ach_wave35', title: '🏆 Welle 35', cur: data.stats.maxWave, max: 35, reward: 22 },
+    { id: 'ach_wave50', title: '🏆 Welle 50', cur: data.stats.maxWave, max: 50, reward: 40 }
+  ];
+}
+
+function claimQuest(id, reward) {
+  const data = getQuestData();
+  if (data.claimed[id]) return;
+  data.claimed[id] = true;
+  saveQuestData(data);
+  gems += reward;
+  localStorage.setItem('tdGems', gems);
+  updateUI();
+  renderQuests();
+}
+
+function renderQuests() {
+  const listEl = document.getElementById('quest-list');
+  if (!listEl) return;
+  const data = getQuestData();
+  const quests = getQuestList(data);
+  listEl.innerHTML = quests.map(q => {
+    const done = q.cur >= q.max;
+    const isClaimed = !!data.claimed[q.id];
+    const progress = Math.min(q.cur, q.max);
+    let btnHtml = `<span style="opacity:0.6;font-size:12px;">${progress}/${q.max}</span>`;
+    if (isClaimed) btnHtml = `<span style="color:#4ade80;font-size:12px;">✅ Erhalten</span>`;
+    else if (done) btnHtml = `<button class="upg" style="padding:4px 8px;background:#16a34a;" onclick="claimQuest('${q.id}', ${q.reward})">+${q.reward} 💎</button>`;
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px;background:#0f172a;border-radius:6px;border:1px solid #334155;">
+        <div style="text-align:left;font-size:13px;">
+          <div><b>${q.title}</b></div>
+          <div style="font-size:11px;opacity:0.75;">Fortschritt: ${progress} / ${q.max}</div>
+        </div>
+        <div>${btnHtml}</div>
+      </div>`;
+  }).join('');
+}
+
+function toggleQuests() {
+  const overlay = document.getElementById('quest-overlay');
+  if (!overlay) return;
+  const isHidden = overlay.style.display === 'none' || overlay.style.display === '';
+  overlay.style.display = isHidden ? 'flex' : 'none';
+  if (isHidden) renderQuests();
+}
+
+// === LEADERBOARD ===
+const STORAGE_KEY_SCORES = 'neonTD_highscores';
+const STORAGE_KEY_NAME = 'neonTD_playerName';
+
+function saveName() {
+  const nameInput = document.getElementById('player-name');
+  const name = nameInput.value.trim() || 'Spieler';
+  localStorage.setItem(STORAGE_KEY_NAME, name);
+  alert('Name gespeichert: ' + name);
+  renderLeaderboard();
+}
+
+function addScoreToLeaderboard(reachedWave) {
+  if (!reachedWave || reachedWave <= 0) return;
+  const name = localStorage.getItem(STORAGE_KEY_NAME) || 'Spieler';
+  let scores = JSON.parse(localStorage.getItem(STORAGE_KEY_SCORES)) || [];
+  const today = new Date().toLocaleDateString('de-DE');
+  scores.push({ name, wave: reachedWave, date: today });
+  scores.sort((a, b) => b.wave - a.wave);
+  scores = scores.slice(0, 10);
+  localStorage.setItem(STORAGE_KEY_SCORES, JSON.stringify(scores));
+  renderLeaderboard();
+}
+
+function renderLeaderboard() {
+  const listEl = document.getElementById('rank-list');
+  if (!listEl) return;
+  const scores = JSON.parse(localStorage.getItem(STORAGE_KEY_SCORES)) || [];
+  if (scores.length === 0) {
+    listEl.innerHTML = "<div style='opacity:0.7;text-align:center;'>Noch keine Rekorde gespeichert.</div>";
+    return;
+  }
+  listEl.innerHTML = scores.map((entry, index) => {
+    const medal = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}.`;
+    return `
+      <div style="display:flex;justify-content:space-between;padding:4px 6px;border-bottom:1px solid #334155;">
+        <span>${medal} <b>${entry.name}</b> <small style="opacity:0.6;">(${entry.date})</small></span>
+        <span>🌊 Welle <b>${entry.wave}</b></span>
+      </div>`;
+  }).join('');
+}
+
+function toggleRank() {
+  const overlay = document.getElementById('rank-overlay');
+  if (!overlay) return;
+  const isHidden = overlay.style.display === 'none' || overlay.style.display === '';
+  overlay.style.display = isHidden ? 'flex' : 'none';
+  if (isHidden) renderLeaderboard();
+}
+
+// === DAILY REWARDS ===
+const DAILY_STORAGE = 'neonTD_dailyReward_v1';
+
+function getTodayStr() { return new Date().toLocaleDateString('de-DE'); }
+function getYesterdayStr() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toLocaleDateString('de-DE');
+}
+
+function getDailyState() {
+  let state = JSON.parse(localStorage.getItem(DAILY_STORAGE)) || { lastClaimDate: '', streakDay: 0 };
+  const today = getTodayStr();
+  const yesterday = getYesterdayStr();
+  if (state.lastClaimDate && state.lastClaimDate !== today && state.lastClaimDate !== yesterday) {
+    state.streakDay = 0;
+  }
+  return state;
+}
+
+function canClaimDaily() {
+  return getDailyState().lastClaimDate !== getTodayStr();
+}
+
+function updateDailyButton() {
+  const btn = document.getElementById('btn-daily');
+  if (!btn) return;
+  const state = getDailyState();
+  const nextDay = (state.streakDay % 7) + 1;
+  const reward = DAILY_REWARDS[nextDay - 1];
+  if (canClaimDaily()) {
+    btn.textContent = `🎁 Tag ${nextDay} Belohnung: +${reward} 💎 abholen!`;
+    btn.style.opacity = '1';
+  } else {
+    btn.textContent = `✅ Tages-Belohnung abgeholt (Tag ${state.streakDay}/7)`;
+    btn.style.opacity = '0.75';
+  }
+}
+
+function openDailyReward() {
+  const ov = document.getElementById('daily-overlay');
+  if (!ov) return;
+  renderDailyGrid();
+  ov.style.display = 'flex';
+}
+
+function closeDailyReward() {
+  document.getElementById('daily-overlay').style.display = 'none';
+  updateDailyButton();
+}
+
+function renderDailyGrid() {
+  const grid = document.getElementById('daily-grid');
+  const claimBtn = document.getElementById('btn-claim-daily');
+  const sub = document.getElementById('daily-sub');
+  if (!grid) return;
+  const state = getDailyState();
+  const ready = canClaimDaily();
+  const activeIdx = ready ? (state.streakDay % 7) : ((state.streakDay - 1 + 7) % 7);
+
+  if (sub) {
+    sub.textContent = ready
+      ? `Deine Serie: Tag ${activeIdx + 1} von 7 wartet auf dich!`
+      : `Stark! Komm morgen wieder für Tag ${((activeIdx + 1) % 7) + 1}!`;
+  }
+
+  grid.innerHTML = DAILY_REWARDS.map((amount, idx) => {
+    const isClaimed = idx < activeIdx || (idx === activeIdx && !ready);
+    const isCurrent = idx === activeIdx && ready;
+    const isMega = idx === 6;
+    return `
+      <div style="
+        grid-column:${isMega ? 'span 2' : 'span 1'};
+        padding:8px 4px; border-radius:10px;
+        background:${isCurrent ? 'rgba(250,204,21,0.22)' : isClaimed ? 'rgba(34,197,94,0.16)' : 'rgba(15,23,42,0.85)'};
+        border:${isCurrent ? '2px solid #facc15' : isClaimed ? '1px solid #4ade80' : '1px solid #334155'};
+        text-align:center;">
+        <div style="font-size:10px;color:#94a3b8;font-weight:bold;">${isMega ? '👑 TAG 7' : 'TAG ' + (idx + 1)}</div>
+        <div style="font-size:14px;font-weight:900;color:${isCurrent ? '#fde047' : '#fff'};margin:3px 0;">+${amount} 💎</div>
+        <div style="font-size:10px;">${isClaimed ? '✅' : isCurrent ? '🎁 JETZT' : '🔒'}</div>
+      </div>`;
+  }).join('');
+
+  if (claimBtn) {
+    const reward = DAILY_REWARDS[activeIdx];
+    claimBtn.disabled = !ready;
+    claimBtn.textContent = ready ? `💎 +${reward} Diamanten abholen` : '✅ Heute schon abgeholt';
+  }
+}
+
+function claimDailyReward() {
+  if (!canClaimDaily()) return;
+  const state = getDailyState();
+  const nextIdx = state.streakDay % 7;
+  const reward = DAILY_REWARDS[nextIdx];
+  gems += reward;
+  localStorage.setItem('tdGems', gems);
+  state.lastClaimDate = getTodayStr();
+  state.streakDay = nextIdx + 1;
+  localStorage.setItem(DAILY_STORAGE, JSON.stringify(state));
+  playSfx('coin');
+  updateUI();
+  updateStartMenuUI();
+  renderDailyGrid();
+  updateDailyButton();
+}
+
+// === BACKUP ===
+const BACKUP_KEYS = [
+  'tdCustomMap', 'tdBestMaps', 'tdDiffBest', 'tdGems', 'tdTech',
+  'tdUnlocked', 'tdName', 'neonTD_highscores', 'neonTD_playerName',
+  'neonTD_quests_v1', 'neonTD_dailyReward_v1', 'tdPrestige', 'tdClass'
+];
+
+function openBackupModal() {
+  const ov = document.getElementById('backup-overlay');
+  if (!ov) return;
+  ov.style.display = 'flex';
+  exportSaveCode(true);
+}
+
+function closeBackupModal() {
+  document.getElementById('backup-overlay').style.display = 'none';
+}
+
+function exportSaveCode(silent) {
+  const payload = {};
+  BACKUP_KEYS.forEach(k => {
+    const val = localStorage.getItem(k);
+    if (val !== null) payload[k] = val;
+  });
+  const code = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  const box = document.getElementById('backup-code');
+  if (box) { box.value = code; box.select(); }
+  if (!silent && navigator.clipboard) {
+    navigator.clipboard.writeText(code).catch(() => {});
+    alert('✅ Backup-Code erstellt und kopiert!');
+  }
+}
+
+function importSaveCode() {
+  const box = document.getElementById('backup-code');
+  if (!box || !box.value.trim()) return alert('Bitte Backup-Code einfügen!');
+  try {
+    const jsonStr = decodeURIComponent(escape(atob(box.value.trim())));
+    const payload = JSON.parse(jsonStr);
+    BACKUP_KEYS.forEach(k => {
+      if (payload[k] !== undefined) localStorage.setItem(k, payload[k]);
+    });
+    alert('🎉 Spielstand wiederhergestellt! Seite wird neu geladen.');
+    location.reload();
+  } catch (err) {
+    alert('❌ Ungültiger Code!');
+  }
+}
