@@ -463,3 +463,28 @@ button:disabled {
   width: 100%;
   padding: 7px 2px 6px;
 }
+body {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+canvas {
+  touch-action: none;
+}
+
+@media (max-width: 600px) {
+  button, .t-btn, .spd-btn, .upg, .wave-btn {
+    min-height: 48px;
+    padding: 10px 8px;
+    font-size: 14px;
+  }
+
+  #ui-bottom .t-btn {
+    min-height: 56px;
+  }
+
+  #ui-actions button {
+    min-height: 50px;
+  }
+}
